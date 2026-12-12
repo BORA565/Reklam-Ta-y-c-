@@ -14,33 +14,49 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Java 17
+      - name: Java 17 Kur
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
       - name: ZIP Dosyasini Ac
-        id: extract
         run: |
           ZIP_FILE=$(find . -maxdepth 1 -iname "*.zip" -print -quit)
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ZIP dosyasi bulunamadi!"
-            exit 1
-          fi
-
+          test -n "$ZIP_FILE"
           mkdir extracted
           unzip -q "$ZIP_FILE" -d extracted
 
-          PROJECT_DIR=$(dirname "$(find extracted -name settings.gradle.kts -print -quit)")
+      - name: Projeyi Bul
+        id: project
+        run: |
+          FILE=$(find extracted -name settings.gradle.kts -print -quit)
+          test -n "$FILE"
+          DIR=$(dirname "$FILE")
+          echo "dir=$DIR" >> $GITHUB_OUTPUT
 
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "Android projesi bulunamadi!"
-            exit 1
-          fi
+      - name: JVM 17 Uyumlulugu
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
 
-          echo "project_dir=$PROJECT_DIR" >> $GITHUB_OUTPUT
+          p = Path("${{ steps.project.outputs.dir }}/app/build.gradle.kts")
+          s = p.read_text()
+
+          if "compileOptions" not in s:
+              s = s.rsplit("}", 1)[0] + """
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+          """
+          p.write_text(s)
+          PY
 
       - name: Gradle Kur
         uses: gradle/actions/setup-gradle@v4
@@ -49,10 +65,11 @@ jobs:
 
       - name: APK Derle
         run: |
-          gradle -p "${{ steps.extract.outputs.project_dir }}" assembleDebug
+          gradle -p "${{ steps.project.outputs.dir }}" assembleDebug
 
       - name: APK Yukle
         uses: actions/upload-artifact@v4
         with:
           name: Reklam-Tasiyici-APK
           path: extracted/**/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
