@@ -1,1 +1,0 @@
-# Reklam-Ta-y-c-
